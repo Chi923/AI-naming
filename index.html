@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI 起名平台</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 40px 16px;
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    background: linear-gradient(160deg, #f5f7fb 0%, #eef2ff 100%);
+    color: #1f2937;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: 1px; }
+  .sub { color: #6b7280; font-size: 14px; margin-bottom: 24px; }
+  .card {
+    background: #fff; border-radius: 16px; padding: 24px;
+    box-shadow: 0 8px 30px rgba(31, 41, 55, 0.08);
+  }
+  textarea {
+    width: 100%; min-height: 90px; padding: 14px; font-size: 15px; line-height: 1.6;
+    border: 1px solid #e5e7eb; border-radius: 10px; resize: vertical; outline: none;
+    font-family: inherit;
+  }
+  textarea:focus { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,.12); }
+  .row { display: flex; gap: 10px; margin-top: 14px; align-items: center; flex-wrap: wrap; }
+  select, button {
+    padding: 10px 16px; font-size: 15px; border-radius: 10px; border: 1px solid #e5e7eb;
+    font-family: inherit; background: #fff; cursor: pointer;
+  }
+  button.primary {
+    background: #4f46e5; color: #fff; border: none; font-weight: 500; margin-left: auto;
+    padding: 10px 26px;
+  }
+  button.primary:disabled { background: #a5b4fc; cursor: not-allowed; }
+  #result {
+    margin-top: 20px; padding: 18px; min-height: 90px; border-radius: 12px;
+    background: #f9fafb; border: 1px dashed #e5e7eb; font-size: 15px; line-height: 1.9;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  #result:empty::before { content: "生成的名字会显示在这里…"; color: #9ca3af; }
+  .err { color: #dc2626; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>AI 起名平台</h1>
+  <div class="sub">输入需求，多个大模型实时流式生成名字与寓意</div>
+
+  <div class="card">
+    <textarea id="req" placeholder="例如：男孩、国风、简约，希望寓意稳重有书卷气"></textarea>
+
+    <div class="row">
+      <select id="model">
+        <option value="doubao">豆包（火山方舟）</option>
+        <option value="deepseek">DeepSeek</option>
+        <option value="qwen">通义千问</option>
+        <option value="kimi">Kimi</option>
+      </select>
+      <button class="primary" id="btn">开始起名</button>
+    </div>
+
+    <div id="result"></div>
+  </div>
+</div>
+
+<script>
+const btn = document.getElementById('btn');
+const reqEl = document.getElementById('req');
+const modelEl = document.getElementById('model');
+const resultEl = document.getElementById('result');
+
+btn.addEventListener('click', async () => {
+  const requirement = reqEl.value.trim();
+  if (!requirement) { resultEl.textContent = '请先输入起名需求'; return; }
+
+  btn.disabled = true;
+  btn.textContent = '生成中…';
+  resultEl.classList.remove('err');
+  resultEl.textContent = '';
+
+  try {
+    const resp = await fetch('/api/name', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requirement, model: modelEl.value }),
+    });
+
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      throw new Error(data.error || '请求失败 ' + resp.status);
+    }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let idx;
+      while ((idx = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, idx).trim();
+        buffer = buffer.slice(idx + 1);
+        if (!line.startsWith('data:')) continue;
+
+        const payload = line.slice(5).trim();
+        let data;
+        try { data = JSON.parse(payload); } catch { continue; }
+
+        if (data.delta) {
+          resultEl.textContent += data.delta;
+        } else if (data.error) {
+          resultEl.classList.add('err');
+          resultEl.textContent += '\n[错误] ' + data.error;
+        }
+      }
+    }
+  } catch (err) {
+    resultEl.classList.add('err');
+    resultEl.textContent = '[错误] ' + err.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '开始起名';
+  }
+});
+</script>
+</body>
+</html>
